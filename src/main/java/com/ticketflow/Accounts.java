@@ -1,7 +1,6 @@
 package com.ticketflow;
 
 import jakarta.servlet.http.HttpSession;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;

@@ -32,6 +32,17 @@ const winner = results.findIndex(r=>r.status==='fulfilled')
 const loser = 1-winner
 assert.match(results[loser].reason.message,/观演人/)
 const {oid} = results[winner].value
+async function created(api,order) {
+  if(!order.sid) return
+  for(let n=0;n<500;n++) {
+    const r=await api('result/'+order.sid+'/'+order.oid)
+    if(r.state==='CREATED') return
+    assert.equal(r.state,'RESERVED')
+    await new Promise(resolve=>setTimeout(resolve,100))
+  }
+  assert.fail('order timeout')
+}
+await created(clients[winner],results[winner].value)
 assert.equal((await clients[winner]('orders',inputs[winner])).oid,oid)
 assert.equal(await stock(),before-2)
 assert.equal((await clients[loser]('orders')).length,0)
@@ -39,6 +50,7 @@ await assert.rejects(clients[loser]('orders/'+oid+'/cancel',{}),/订单不存在
 await Promise.all([1,2].map(()=>clients[winner]('orders/'+oid+'/cancel',{})))
 assert.equal(await stock(),before)
 const retry = await clients[loser]('orders',{...inputs[loser],rid:randomUUID()})
+await created(clients[loser],retry)
 await clients[loser]('orders/'+retry.oid+'/cancel',{})
 assert.equal(await stock(),before)
 console.log('PASS: cross-tier contention, atomicity, retry, ownership and release')

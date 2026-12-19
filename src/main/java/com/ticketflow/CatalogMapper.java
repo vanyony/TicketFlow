@@ -14,6 +14,4 @@ interface CatalogMapper extends BaseMapper<Performance> {
     @Select("SELECT id,sid,name,price FROM tier ORDER BY price")
     List<Map<String,Object>> tiers();
 
-    @Select("SELECT id,available FROM tier WHERE sid=#{sid}")
-    List<Map<String,Object>> stocks(long sid);
 }

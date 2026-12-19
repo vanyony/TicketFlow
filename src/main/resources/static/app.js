@@ -4,7 +4,7 @@ async function api(path, data, method = data ? 'POST' : 'GET') {
   })
   const text = await res.text()
   const result = text && JSON.parse(text)
-  if (!res.ok) throw Error(result.message || '请求失败，请重试')
+  if (!res.ok) throw Error(res.status===429?'请求过于频繁，请稍后重试':result.message || '请求失败，请重试')
   return result
 }
 
@@ -47,7 +47,16 @@ Vue.createApp({
     async buy() {
       this.busy=true
       try {
-        await api('orders',{rid:crypto.randomUUID(),tid:this.tid,people:this.people})
+        const order=await api('orders',{rid:crypto.randomUUID(),tid:this.tid,people:this.people})
+        this.message='正在锁票，请稍候…'
+        for(let i=0;i<130;i++) {
+          const {state}=await api('result/'+order.sid+'/'+order.oid)
+          if(state==='RELEASED') throw Error('锁票已释放，请重新购票')
+          if(state!=='RESERVED') break
+          if(i===129) throw Error('请在票夹确认订单状态')
+          await new Promise(r=>setTimeout(r,500))
+        }
+        this.message=''
         this.people=[]
         this.tab=1
         await this.refresh()

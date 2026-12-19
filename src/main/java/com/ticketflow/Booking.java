@@ -13,25 +13,34 @@ record Booking(String oid, long uid, String rid, long sid, long tid, List<Long> 
 @Service
 class Ledger {
     private final JdbcClient db;
+    record Tier(long sid,int price,int quota) {}
+    private final Map<Long,Tier> tiers=new HashMap<>();
     Ledger(JdbcClient db) { this.db=db; }
+
+    @jakarta.annotation.PostConstruct
+    void loadTiers() {
+        db.sql("SELECT t.id,t.sid,t.price,s.quota FROM tier t JOIN show_session s ON t.sid=s.id")
+            .query((rs,i)->tiers.put(rs.getLong(1),new Tier(rs.getLong(2),rs.getInt(3),rs.getInt(4)))).list();
+    }
 
     Booking prepare(long uid, Request request) {
         var people = request.people();
         require(request.rid()!=null && people!=null && !people.isEmpty() && people.size()<=4
             && !people.contains(null) && new HashSet<>(people).size()==people.size(),"请选择 1–4 位不同的观演人");
-        require(db.sql("SELECT count(*) FROM contact WHERE uid=:uid AND person IN (:ids)")
-            .param("uid",uid).param("ids",people).query(Integer.class).single()==people.size(),"观演人未绑定");
-        return db.sql("""
-            SELECT t.sid,t.price,s.quota FROM tier t JOIN show_session s ON t.sid=s.id
-            WHERE t.id=? AND NOW()>=opens AND NOW()<ends
-            """).param(request.tid()).query((rs,i)->new Booking(UUID.randomUUID().toString(),uid,
-                request.rid().toString(),rs.getLong(1),request.tid(),people.stream().sorted().toList(),
-                rs.getInt(2),rs.getInt(3),System.currentTimeMillis()+900000))
-            .optional().orElseThrow(()->new Problem("票档不存在或不在售票时间"));
+        Tier tier=tiers.get(request.tid());
+        require(tier!=null,"票档不存在");
+        return new Booking(UUID.randomUUID().toString(),uid,request.rid().toString(),tier.sid(),request.tid(),
+            people.stream().sorted().toList(),tier.price(),tier.quota(),System.currentTimeMillis()+900000);
     }
 
     @Transactional
     public String create(Booking b) {
+        if(db.sql("INSERT IGNORE INTO reservation_guard VALUES(?,'CREATED')").param(b.oid()).update()==0) {
+            require("CREATED".equals(db.sql("SELECT state FROM reservation_guard WHERE oid=?")
+                .param(b.oid()).query(String.class).single()),"锁票已终止");
+            return b.oid();
+        }
+        require(b.expires()>System.currentTimeMillis(),"锁票已到期");
         int n=b.people().size();
         db.sql("INSERT INTO quota(sid,uid) VALUES(?,?) ON DUPLICATE KEY UPDATE used=used")
             .params(b.sid(),b.uid()).update();
@@ -41,6 +50,7 @@ class Ledger {
             String oid=existing.get().get("oid").toString();
             require(existing.get().get("tid").equals(b.tid()) && db.sql("SELECT person FROM item WHERE oid=? ORDER BY person")
                 .param(oid).query(Long.class).list().equals(b.people()),"请求编号已用于其他订单");
+            require(oid.equals(b.oid()),"请求编号已处理");
             return oid;
         }
         require(db.sql("UPDATE quota SET used=used+? WHERE sid=? AND uid=? AND used+?<=?")
@@ -56,7 +66,14 @@ class Ledger {
             INSERT INTO orders(oid,uid,rid,sid,tid,qty,amount,state,expires)
             VALUES(?,?,?,?,?,?,?,'WAIT_PAY',FROM_UNIXTIME(?/1000.0))
             """).params(b.oid(),b.uid(),b.rid(),b.sid(),b.tid(),n,n*b.price(),b.expires()).update();
+        db.sql("INSERT INTO outbox VALUES(?,?,'DELAY')").params(b.oid(),b.sid()).update();
         return b.oid();
+    }
+
+    @Transactional
+    public void abort(long sid,String oid) {
+        if(db.sql("INSERT IGNORE INTO reservation_guard VALUES(?,'ABORTED')").param(oid).update()==1)
+            db.sql("INSERT INTO outbox VALUES(?,?,'RELEASED')").params(oid,sid).update();
     }
 
     @Transactional
@@ -79,6 +96,7 @@ class Ledger {
             db.sql("DELETE FROM qualification WHERE oid=?").param(oid).update();
         }
         String column=pay?"sold":"available";
+        db.sql("INSERT INTO outbox VALUES(?,?,?)").params(oid,order.get("sid"),pay?"PAID":"RELEASED").update();
         db.sql("UPDATE tier SET held=held-?,"+column+"="+column+"+? WHERE id=?")
             .params(n,n,order.get("tid")).update();
     }

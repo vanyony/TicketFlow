@@ -10,35 +10,40 @@ import static com.ticketflow.Accounts.uid;
 @RestController
 @RequestMapping("/api")
 class Store {
-    private final CatalogMapper catalog;
     private final Ledger ledger;
     private final JdbcClient db;
 
-    Store(CatalogMapper catalog, Ledger ledger, JdbcClient db) {
-        this.catalog=catalog;
+    private final ShowCache cache;
+    private final Reservations reservations;
+    Store(Ledger ledger, JdbcClient db, ShowCache cache,Reservations reservations) {
+        this.cache=cache;
+        this.reservations=reservations;
         this.ledger=ledger;
         this.db=db;
     }
 
-    @GetMapping("/catalog")
-    Object catalog() {
-        return Map.of("shows",catalog.selectList(null),"sessions",catalog.sessions(),"tiers",catalog.tiers());
+    @GetMapping(value="/catalog",produces="application/json")
+    String catalog() { return cache.catalog(); }
+
+    @GetMapping(value="/shows/{id}",produces="application/json")
+    String detail(@PathVariable long id) {
+        String body=cache.detail(id);
+        Problem.require(!body.equals("null"),"演出不存在");
+        return body;
     }
 
     @GetMapping("/stocks/{sid}")
-    Object stocks(@PathVariable long sid) { return catalog.stocks(sid); }
+    Object stocks(@PathVariable long sid) { return reservations.stocks(sid); }
 
     @PostMapping("/orders")
-    Object buy(@RequestBody Request input,HttpSession session) {
+    Object buy(@RequestBody Request input,HttpSession session,jakarta.servlet.http.HttpServletRequest http) {
         var booking=ledger.prepare(uid(session),input);
-        for(int attempt=0;attempt<3;attempt++) {
-            try {
-                return Map.of("oid",ledger.create(booking));
-            } catch(org.springframework.dao.CannotAcquireLockException conflict) {
-                if(attempt==2) throw new Problem("系统繁忙，请重试");
-            }
-        }
-        throw new IllegalStateException();
+        return reservations.buy(booking,http.getRemoteAddr());
+    }
+
+    @GetMapping("/result/{sid}/{oid}")
+    Object result(@PathVariable long sid,@PathVariable UUID oid,HttpSession session) {
+        return reservations.result(sid,oid.toString(),uid(session));
     }
 
     @GetMapping("/orders")
@@ -55,6 +60,7 @@ class Store {
     @PostMapping("/orders/{oid}/{action:pay|cancel}")
     void finish(@PathVariable String oid,@PathVariable String action,HttpSession session) {
         ledger.finish(oid,uid(session),action.equals("pay")?"PAID":"CANCELLED");
+        reservations.flush(oid);
     }
 
     @Scheduled(fixedDelay=5000)
