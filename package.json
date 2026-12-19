@@ -1,0 +1,8 @@
+{
+  "name": "ticketflow-ui",
+  "private": true,
+  "scripts": {
+    "build": "node -e \"require('fs').copyFileSync('node_modules/vue/dist/vue.global.prod.js','src/main/resources/static/vue.js')\""
+  },
+  "dependencies": { "vue": "3.5.13" }
+}

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TicketFlow · 现场</title>
+<link rel="stylesheet" href="/style.css">
+<div id="app" v-cloak>
+<header><b>Ticket<span>Flow</span></b><nav><button @click="tab=0" :class="{on:!tab}">发现演出</button>
+<button @click="refresh();tab=1" :class="{on:tab}">我的票夹</button></nav>
+<button v-if="me.username" @click="logout">{{me.username}} · 退出</button><small v-else>本地体验版</small></header>
+<main>
+<section v-if="!me.username">
+<h2>登录后即可购票</h2>
+<form @submit.prevent="auth('login')"><input placeholder="用户名" autocomplete="username" v-model="login.username">
+<input type="password" placeholder="密码，至少 8 位" autocomplete="current-password" v-model="login.password">
+<button class="primary">登录</button><button type="button" @click="auth('register')">注册并登录</button></form>
+</section>
+<template v-if="!tab">
+<div class="shows"><article v-for="(p,i) in shows" :class="{active:pid===p.id}" @click="select(p.id)">
+<small>0{{i+1}} / {{p.city}}</small><h1>{{p.title}}</h1>{{p.venue}}</article></div>
+<section><h2>选择场次</h2>
+<button v-for="s in sessions.filter(x=>x.performance_id===pid)" :class="{on:s.id===sid}" @click="session(s.id)">{{date(s.starts)}}</button>
+<h2>选择票档</h2>
+<button v-for="t in tiers.filter(x=>x.sid===sid)" :class="{on:tid===t.id}" @click="tid=t.id">{{t.name}} · ¥{{t.price/100}}　余 {{stock[t.id]??'—'}}</button>
+</section>
+<section v-if="me.username"><h2>观演人 · 每场限购 4 张</h2>
+<div v-for="p in me.people"><label><input type="checkbox" v-model="people" :value="p.id"> {{p.name}} · {{p.code}}</label>
+<button @click="remove(p.id)">移除</button></div>
+<form @submit.prevent="add"><input placeholder="虚构姓名" v-model.trim="person.name"><input placeholder="模拟编号，如 TF1234" v-model.trim="person.code">
+<button>添加观演人</button></form>
+<footer>共 {{people.length}} 张　<strong>¥{{people.length*(tiers.find(t=>t.id===tid)?.price||0)/100}}</strong>
+<button class="primary" @click="buy" :disabled="busy||!people.length||!tid">立即购票</button></footer></section>
+</template>
+<template v-else-if="me.username"><h2>我的票夹</h2><p v-if="!orders.length">还没有订单</p>
+<section v-for="[oid,rows] of grouped" :key="oid">
+<small>{{oid}}</small><h2>{{rows[0].title}} · {{rows[0].name}}</h2>
+<strong>{{states[rows[0].state]}}　¥{{rows[0].amount/100}}</strong>
+<p v-for="r in rows">{{r.attendee}}　{{r.ticket?'电子票 '+r.ticket:''}}</p>
+<div v-if="rows[0].state==='WAIT_PAY'">支付截止 {{date(rows[0].expires)}}
+<button class="primary" @click="finish(oid,'pay')">模拟支付</button><button @click="finish(oid,'cancel')">取消订单</button></div>
+</section></template>
+</main>
+<aside v-if="message" @click="message=''">{{message}}</aside>
+</div>
+<script src="/vue.js"></script><script src="/app.js"></script>
+</html>

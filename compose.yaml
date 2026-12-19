@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: ticketflow
+      MYSQL_USER: ticket
+      MYSQL_PASSWORD: localdev
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports: ["127.0.0.1:13326:3306"]
+    volumes: [db:/var/lib/mysql]
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server --appendonly yes
+    ports: ["127.0.0.1:16390:6379"]
+    volumes: [cache:/data]
+  namesrv:
+    image: apache/rocketmq:5.3.4
+    command: sh mqnamesrv
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx128m -Xmn64m"
+    ports: ["127.0.0.1:29876:9876"]
+  prepare-store:
+    image: apache/rocketmq:5.3.4
+    user: root
+    entrypoint: ["chown", "rocketmq", "/home/rocketmq/store"]
+    volumes: [messages:/home/rocketmq/store]
+  broker:
+    image: apache/rocketmq:5.3.4
+    depends_on:
+      namesrv: {condition: service_started}
+      prepare-store: {condition: service_completed_successfully}
+    command: sh mqbroker -n namesrv:9876 -c /home/rocketmq/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn96m"
+    volumes:
+      - ./broker.conf:/home/rocketmq/broker.conf:ro
+      - messages:/home/rocketmq/store
+    ports: ["127.0.0.1:12911:12911"]
+volumes:
+  db:
+  cache:
+  messages:
