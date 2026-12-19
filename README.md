@@ -42,3 +42,7 @@ mvn spring-boot:run
 可通过环境变量 `TICKET_CACHE` 切换演出查询模式，取值为 `off`、`redis` 或默认的 `both`。切换后重启应用。
 
 使用 `docker compose stop` 停止中间件，保留数据。
+
+## 许可证
+
+本项目采用 [MIT 许可证](LICENSE)。
